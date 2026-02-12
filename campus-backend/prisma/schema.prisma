@@ -1,0 +1,118 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id                Int                 @id @default(autoincrement())
+  email             String              @unique
+  password          String
+  name              String
+  role              String              @default("student") // student | faculty | admin
+  department        String?
+  noShowCount       Int                 @default(0)
+  isBanned          Boolean             @default(false)
+  bookings          Booking[]
+  recurringBookings RecurringBooking[]
+  waitlistEntries   Waitlist[]
+  createdAt         DateTime            @default(now())
+}
+
+model Resource {
+  id                Int                 @id @default(autoincrement())
+  name              String
+  type              String              // ROOM | LAB | COURT | EQUIPMENT
+  capacity          Int                 @default(30)
+  location          String              @default("")
+  description       String              @default("")
+  photoUrl          String              @default("")
+  requiresApproval  Boolean             @default(false)
+  bookings          Booking[]
+  recurringBookings RecurringBooking[]
+  waitlistEntries   Waitlist[]
+  dependencies      ResourceDependency[] @relation("ResourceDeps")
+  dependedOnBy      ResourceDependency[] @relation("DependedOnBy")
+}
+
+model Booking {
+  id                 Int               @id @default(autoincrement())
+  userId             Int
+  user               User              @relation(fields: [userId], references: [id])
+  resourceId         Int
+  resource           Resource          @relation(fields: [resourceId], references: [id])
+  startTime          DateTime
+  endTime            DateTime
+  status             String            @default("CONFIRMED") // PENDING | CONFIRMED | CANCELLED | REJECTED | WAITLIST | NO_SHOW
+  notes              String            @default("")
+  checkedIn          Boolean           @default(false)
+  recurringBookingId Int?
+  recurringBooking   RecurringBooking? @relation(fields: [recurringBookingId], references: [id], onDelete: SetNull)
+  qrCode             QRCode?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+}
+
+model Notification {
+  id      Int      @id @default(autoincrement())
+  userId  Int
+  type    String   // CONFIRMATION | REMINDER | CANCELLATION | APPROVAL | NO_SHOW_WARNING
+  message String
+  sentAt  DateTime @default(now())
+  channel String   @default("email")
+}
+
+model RecurringBooking {
+  id             Int       @id @default(autoincrement())
+  userId         Int
+  user           User      @relation(fields: [userId], references: [id])
+  resourceId     Int
+  resource       Resource  @relation(fields: [resourceId], references: [id])
+  startTime      DateTime  // Time of day (HH:MM)
+  endTime        DateTime  // Time of day (HH:MM)
+  recurrenceType String    @default("WEEKLY") // WEEKLY | BIWEEKLY | MONTHLY
+  recurDay       Int       // Day of week (0=Sun, 1=Mon, etc.)
+  startDate      DateTime
+  endDate        DateTime
+  notes          String    @default("")
+  bookings       Booking[] // Individual bookings created from this recurring pattern
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+model Waitlist {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+  resourceId Int
+  resource  Resource @relation(fields: [resourceId], references: [id])
+  startTime DateTime
+  endTime   DateTime
+  position  Int      // Position in queue (1 = first to be offered)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, resourceId, startTime, endTime])
+}
+
+model QRCode {
+  id        Int      @id @default(autoincrement())
+  bookingId Int      @unique
+  booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  qrData    String   // Base64 encoded QR code image
+  createdAt DateTime @default(now())
+}
+
+model ResourceDependency {
+  id           Int      @id @default(autoincrement())
+  resourceId   Int      // The resource that REQUIRES another
+  resource     Resource @relation("ResourceDeps", fields: [resourceId], references: [id], onDelete: Cascade)
+  dependsOnId  Int      // The resource it depends on
+  dependsOn    Resource @relation("DependedOnBy", fields: [dependsOnId], references: [id], onDelete: Cascade)
+  isRequired   Boolean  @default(true) // true = must book together, false = optional suggestion
+  createdAt    DateTime @default(now())
+
+  @@unique([resourceId, dependsOnId])
+}
